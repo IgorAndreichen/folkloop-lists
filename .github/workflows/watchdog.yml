@@ -1,0 +1,42 @@
+name: watchdog
+# Once a day: tells the owner by an issue (GitHub mails it) when a signed list is older than it should be, turns the other workflows back on if GitHub paused them for inactivity,
+# and makes one small commit a month so that the repository never counts as inactive.
+on:
+  schedule:
+    - cron: '23 5 * * *'
+  workflow_dispatch:
+concurrency:
+  group: watchdog
+  cancel-in-progress: false
+permissions:
+  contents: write
+  issues: write
+  actions: write
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check the lists, the workflows and the activity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/watchdog.mjs
+      - name: Keep the repository active
+        run: |
+          last=$(git log -1 --format=%ct -- data/keepalive.txt 2>/dev/null || echo 0)
+          now=$(date +%s)
+          if [ $((now - last)) -gt $((20 * 86400)) ]; then
+            date -u +%Y-%m-%dT%H:%MZ > data/keepalive.txt
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add data/keepalive.txt
+            git commit -m "keepalive"
+            git pull --rebase --quiet -X theirs origin main
+            git push origin HEAD:main
+          fi

@@ -1,0 +1,40 @@
+name: defi
+# Keeps data/defi.signed.json fresh. An outside timer (cron-job.org) starts this workflow through the GitHub API every 15 minutes; the schedule below is a second chance.
+# A run that finds the list fresh ends in seconds (this repository is public: Actions minutes are free here).
+on:
+  schedule:
+    - cron: '12,42 * * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'renew even if the list is fresh'
+        type: boolean
+        default: false
+concurrency:
+  group: defi
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  renew:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Collect, check and sign
+        env:
+          MARKETS_SIGNING_KEY: ${{ secrets.MARKETS_SIGNING_KEY }}
+        run: node scripts/defi/publish.mjs ${{ inputs.force && '--force' || '' }}
+      - name: Publish
+        run: |
+          if [ -n "$(git status --porcelain -- data/defi.signed.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add data/defi.signed.json
+            git commit -m "data: signed defi list"
+            git pull --rebase --quiet -X theirs origin main
+            git push origin HEAD:main
+          fi

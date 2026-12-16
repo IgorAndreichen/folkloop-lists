@@ -1,0 +1,43 @@
+name: games
+# Keeps data/games.signed.json fresh. An outside timer (cron-job.org) starts this workflow through the GitHub API every 15 minutes; the schedule below is a second chance.
+# A run that finds the list fresh ends in seconds (this repository is public: Actions minutes are free here).
+on:
+  schedule:
+    - cron: '17,47 * * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'renew even if the list is fresh'
+        type: boolean
+        default: false
+concurrency:
+  group: games
+  cancel-in-progress: false
+permissions:
+  contents: write
+jobs:
+  renew:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Collect, check and sign
+        env:
+          MARKETS_SIGNING_KEY: ${{ secrets.MARKETS_SIGNING_KEY }}
+          TWITCH_CLIENT_ID: ${{ secrets.TWITCH_CLIENT_ID }}
+          TWITCH_CLIENT_SECRET: ${{ secrets.TWITCH_CLIENT_SECRET }}
+          PANDASCORE_TOKEN: ${{ secrets.PANDASCORE_TOKEN }}
+        run: node scripts/games/publish.mjs ${{ inputs.force && '--force' || '' }}
+      - name: Publish
+        run: |
+          if [ -n "$(git status --porcelain -- data/games.signed.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add data/games.signed.json
+            git commit -m "data: signed games list"
+            git pull --rebase --quiet -X theirs origin main
+            git push origin HEAD:main
+          fi
